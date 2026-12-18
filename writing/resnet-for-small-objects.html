@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11151d">
+  <meta name="description" content="An illustrated look at how stride, pooling, and kernel size affect the detail available to a ResNet-18 model.">
+  <title>ResNet for Small Objects: Rethinking the Early Layers | S. Ali Aghvami</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="wrap masthead">
+    <a class="site-name" href="../index.html">Seyedmohammadali Aghvami</a>
+    <nav aria-label="Main navigation">
+      <a href="../index.html#writing">Writing</a>
+      <a href="../index.html#research">Publications</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="main">
+    <article class="essay">
+      <header class="article-heading">
+        <a class="section-label" href="../index.html#writing">← Writing</a>
+        <h1>ResNet for Small Objects: Rethinking the Early Layers</h1>
+        <p class="dek">How much spatial detail reaches the first residual block?</p>
+        <p class="byline">S. Ali Aghvami · <a href="https://medium.com/@aliaghvami/resnet-for-small-objects-rethinking-the-early-layers-ce1516f2bd6f">Original essay on Medium</a></p>
+      </header>
+
+      <div class="essay-body">
+        <p>Start with the size of an object after the image has been resized for the model. A structure eight pixels wide spans only about two intervals on a feature grid with a four-pixel stride. The model can still respond to the structure, but a coarse grid makes it harder to identify its edges or tell it apart from a nearby object.</p>
+
+        <figure>
+          <a href="../figures/resnet/coarse-grid.png"><img src="../figures/resnet/coarse-grid.png" alt="Two nearby features occupy separate cells on finer grids and share a cell on the coarsest grid." width="1660" height="948" loading="lazy"></a>
+          <figcaption>Grid spacing illustrates the localization problem. Actual activations also depend on the learned filters and pooling.</figcaption>
+        </figure>
+
+        <h2>Follow the feature grid</h2>
+        <p>The standard ResNet-18 stem halves the input width and height twice. A 7 × 7 convolution with stride 2 takes a 256 × 256 input to 128 × 128. Batch normalization and ReLU preserve those dimensions. A 3 × 3 max pool with stride 2 reduces the grid to 64 × 64 before the first residual block. <a href="https://docs.pytorch.org/vision/stable/_modules/torchvision/models/resnet.html">Torchvision implementation</a></p>
+
+        <figure>
+          <a href="../figures/resnet/standard-stem.png"><img src="../figures/resnet/standard-stem.png" alt="Standard ResNet-18 stem showing a 256 by 256 input reduced to 128 by 128 after convolution and 64 by 64 after pooling." width="1942" height="809" loading="lazy"></a>
+          <figcaption>In the default stem, locations entering the first residual block are four input pixels apart along each axis.</figcaption>
+        </figure>
+
+        <h2>Compare the changes individually</h2>
+        <p>Changing the convolution stride controls where filters are evaluated. Removing the pool controls whether neighboring activations are combined by a local maximum. Either change produces the same grid size at the entrance to the first block in this example, through a different operation.</p>
+
+        <table>
+          <caption>Spatial dimensions for a 256 × 256 input</caption>
+          <thead>
+            <tr><th scope="col">Stem</th><th scope="col">After convolution</th><th scope="col">Before first block</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Default</th><td>128 × 128</td><td>64 × 64</td></tr>
+            <tr><th scope="row">Stride 1</th><td>256 × 256</td><td>128 × 128</td></tr>
+            <tr><th scope="row">No max pool</th><td>128 × 128</td><td>128 × 128</td></tr>
+            <tr><th scope="row">Both changes</th><td>256 × 256</td><td>256 × 256</td></tr>
+          </tbody>
+        </table>
+
+        <figure>
+          <a href="../figures/resnet/full-resolution-stem.png"><img src="../figures/resnet/full-resolution-stem.png" alt="Modified ResNet-18 stem keeps a 256 by 256 feature grid until the first residual block using stride one and no max pooling." width="1942" height="809" loading="lazy"></a>
+          <figcaption>Preserving both dimensions gives the first block 16 times as many spatial positions as the default stem. End-to-end runtime depends on the rest of the model and the hardware.</figcaption>
+        </figure>
+
+        <h2>Keep kernel size as a separate experiment</h2>
+        <p>A 3 × 3 kernel sees a smaller neighborhood than a 7 × 7 kernel. With stride 1 and padding 1 it keeps the output resolution, but switching kernel sizes changes the first layer’s weight shape. To isolate the effect of grid spacing while using pretrained weights, start by keeping the original kernel and testing stride and pooling separately.</p>
+
+        <h2>Measure what matters for small objects</h2>
+        <p>Use the same image sizes and data split for every variant. Compare detection or segmentation performance by object size, and record peak memory and inference time. A gain on the smallest objects can be hard to spot in an aggregate score dominated by larger ones.</p>
+        <p>For a related example using block averaging and synthetic images, see <a href="one-image-two-resolutions.html">One Image, Two Resolutions</a>.</p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>S. Ali Aghvami</p>
+    <nav aria-label="Profile links">
+      <a href="https://github.com/aghvami">GitHub</a>
+      <a href="https://scholar.google.com/citations?user=EBFU53QAAAAJ">Google Scholar</a>
+    </nav>
+  </footer>
+</body>
+</html>

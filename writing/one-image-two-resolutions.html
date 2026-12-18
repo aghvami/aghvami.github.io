@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11151d">
+  <meta name="description" content="How detecting large features first can help reveal small, low-contrast details">
+  <title>One Image, Two Resolutions: A Practical Approach to Multiscale Feature Detection | S. Ali Aghvami</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="wrap masthead">
+    <a class="site-name" href="../index.html">Seyedmohammadali Aghvami</a>
+    <nav aria-label="Main navigation">
+      <a href="../index.html#writing">Writing</a>
+      <a href="../index.html#research">Publications</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="main">
+    <article class="essay">
+      <header class="article-heading">
+        <a class="section-label" href="../index.html#writing">&#8592; Writing</a>
+        <h1>One Image, Two Resolutions: A Practical Approach to Multiscale Feature Detection</h1>
+        <p class="dek">How detecting large features first can help reveal small, low-contrast details</p>
+        <p class="byline">S. Ali Aghvami</p>
+      </header>
+      <div class="essay-body">
+<p>A single micrograph of a biological sample can reveal features at very different scales. A cell nucleus may span hundreds of pixels, while a granule in the surrounding cytoplasm occupies just a few.</p>
+<p>The same challenge arises when evaluating a surface for defects. A single image may contain a broad stain, a thin scratch, and a tiny pit. What resolution should we use to segment all three?</p>
+<p>In <a href="resnet-for-small-objects.html">my previous article on ResNet and small objects</a>, I discussed how downsampling in the early layers of a neural network can erase fine details. Downsampling an image before segmentation can have a similar effect. The stain remains visible, but the pit may disappear.</p>
+<p>At full resolution, the pit is easier to distinguish, but so is the texture within the stain. A segmentation algorithm sensitive enough to pick up the pit may split the stain into several smaller regions.</p>
+<p>A practical solution is to use a <strong>hybrid approach</strong>. We first segment the larger features at reduced resolution, then use the resulting mask to guide the search for finer details in the original image.</p>
+<p>Knowing where the stain ends can even help us detect a faint spot nearby.</p>
+<h2>What survives downsampling?</h2>
+<p>Suppose we replace each 8 × 8 block of pixels with its average intensity. A broad, uniformly dark region will still look dark. Away from its edges, every pixel in a block contributes roughly the same value.</p>
+<p>Now consider a 4 × 4 spot with an intensity of 120 against a background of 200. Even if the spot falls entirely inside a single block, it accounts for only 16 of the 64 pixels. The remaining 48 belong to the background.</p>
+<p>The average is 180. The intensity difference drops from 80 to 20, leaving just a quarter of the original contrast.</p>
+<figure>
+  <a href="../figures/two-resolutions/figure_1_downsampling.png"><img src="../figures/two-resolutions/figure_1_downsampling.png" alt="Three synthetic features before and after block averaging. A broad region retains all of its peak contrast, a spot retains a quarter, and a thin line retains an eighth." width="2400" height="1713" loading="lazy"></a>
+  <figcaption>Figure 1. Peak contrast is the largest absolute intensity difference from the uniform background. The percentages apply to the shapes and positions shown.</figcaption>
+</figure>
+
+<p>Shift the spot a few pixels so it straddles four blocks equally. Each block now contains just four dark pixels. The peak contrast falls to 6.25% of the original value.</p>
+<p>The thin line in Figure 1 illustrates why size can be misleading. A filament in a micrograph or a scratch on a surface can span half the image and still occupy very little of each block it crosses. Its width matters more here than its length.</p>
+<h2>What the two resolutions contribute</h2>
+<p>At one-eighth the width and height, the reduced image has only one sixty-fourth as many pixels. A broad region that still stands out at this scale is a good candidate for the first pass. In the simple example below, we can select dark pixels with an intensity threshold and keep connected regions large enough to be of interest.</p>
+<p>We record those regions in a binary mask. Each pixel in the mask tells us whether it belongs to a large feature. To map the mask back to the original image, we expand each pixel into an 8 × 8 block using nearest-neighbor interpolation.</p>
+<p>The second pass uses the original pixel intensities. For now, suppose we want to detect fine features outside the large region. We can skip the marked area and search the rest of the image, including places that looked completely uniform at reduced resolution.</p>
+<figure>
+  <a href="../figures/two-resolutions/figure_2_pipeline.png"><img src="../figures/two-resolutions/figure_2_pipeline.png" alt="A large region is detected at reduced resolution. Its mask is expanded to the original grid. The second pass finds both spots and the two portions of a thin line outside that mask." width="2400" height="2164" loading="lazy"></a>
+  <figcaption>Figure 2. The first pass locates the broad region. The second uses the original image to detect fine features outside it. The gap in the line shows what this choice leaves out.</figcaption>
+</figure>
+
+<p>The two spots in Figure 2 illustrate a second use for the mask. Both lie outside the dark region, yet the region can still influence how the detector measures their contrast.</p>
+<h2>The difference a few neighbors make</h2>
+<p>Imagine two identical spots arranged as in Figure 2, one against a uniform background and the other just a few pixels from the dark region. Center an 11 × 11 window on each spot. To keep the arithmetic simple, let each spot occupy a single pixel with an intensity of 188. We’ll estimate the background from the other 120 pixels and flag a spot if it’s at least 8 intensity levels darker than that estimate.</p>
+<p>Around the first spot, all 120 neighbors have an intensity of 200. The difference is 12. The detector finds the spot.</p>
+<p>Around the second spot, 24 neighbors belong to the dark region and have an intensity of 150. The remaining 96 still have an intensity of 200. The average drops to 190, leaving a difference of just 2. The detector misses the spot.</p>
+<p>Now use the mask to leave those 24 pixels out of the average.</p>
+<figure>
+  <a href="../figures/two-resolutions/figure_3_combined_detections.png"><img src="../figures/two-resolutions/figure_3_combined_detections.png" alt="The same spot with and without a masked background estimate. Excluding 24 pixels raises the local mean from 190 to 200 and the measured difference from 2 to 12." width="2400" height="1970" loading="lazy"></a>
+  <figcaption>Figure 3. Both windows show the second spot. The hatched pixels are omitted from the calculation on the right. The spot intensity and detection threshold stay fixed.</figcaption>
+</figure>
+
+<p>With the remaining 96 neighbors, the average returns to 200 and the difference rises from 2 to 12. <strong>Both spots now produce the same response at the same threshold.</strong></p>
+<p>There’s a small trap here. Setting the masked pixels to zero and averaging all 120 neighbors would lower the estimate even further, to 160. To exclude a pixel, we have to leave it out of both the sum and the count.</p>
+<h2>When the feature of interest lies inside the mask</h2>
+<p>Suppose the large region in a micrograph is a cell nucleus and the goal is to count small spots inside it. Skipping the masked region would discard the very features we want to measure.</p>
+<p>The same mask is still useful. For a spot just inside the nuclear boundary, we can estimate the background from nearby pixels inside the nucleus. For a spot just outside it, we can use neighbors on the outside. This keeps the average from mixing two regions with different intensities. Near the boundary, it’s worth checking that enough neighbors remain to give a reliable estimate.</p>
+<p>This distinction also matters for the line crossing the dark region in Figure 2. If we care about its full length, the two visible segments tell only part of the story. We need to examine the interior as well before deciding whether those segments connect.</p>
+<p><strong>Where to search and which pixels to use for comparison are separate decisions.</strong></p>
+<h2>How much can we reduce the image?</h2>
+<p>A feature 24 pixels wide spans roughly 12, 6, or 3 pixels when we reduce each image dimension by a factor of 2, 4, or 8. Three pixels may be enough to establish that the feature is there. They leave little room to locate its boundary precisely.</p>
+<p>For the spot near the edge of the dark region, that boundary is crucial. A mask that extends a few pixels too far could exclude the spot. A mask that stops short could leave enough dark pixels in the average to hide it again.</p>
+<p>One way to choose a reduction factor is to place identical synthetic spots at different distances from a boundary. Shift the image a few pixels relative to the averaging grid and repeat the test. Keep the detection threshold fixed and compare how often the detector finds the spots, with and without the mask. Check for false detections along the boundary as well.</p>
+<p>If the broad feature is easy to locate but its edge is too uncertain, we can use the reduced image to locate it and refine just the boundary at full resolution.</p>
+<h2>Why the order matters</h2>
+<p>We could have found the second spot by lowering the threshold from 8 to 2. That would also make the detector more sensitive to small fluctuations everywhere else in the image.</p>
+<p>The two-resolution approach gives us another option. The reduced image tells us where one region ends and another begins. The original image preserves the faint differences we want to measure.</p>
+<p>That’s why it helps to segment the large features first. Even when a spot disappears from the reduced image, the boundary we find there can help us detect it at full resolution.</p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>S. Ali Aghvami</p>
+    <nav aria-label="Profile links">
+      <a href="https://github.com/aghvami">GitHub</a>
+      <a href="https://scholar.google.com/citations?user=EBFU53QAAAAJ">Google Scholar</a>
+    </nav>
+  </footer>
+</body>
+</html>
